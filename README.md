@@ -87,15 +87,13 @@ This figure provides an overview of the input mixture and the corresponding targ
 - **3rd & 4th rows:** Target source annotations, including  
   - class label (one-hot encoding),  
   - azimuth and elevation labels (cyclic positional encoding), and  
-  - direction label (spherical harmonics encoding).
+  - direction label (spherical harmonics encoding). $\Leftarrow$ **Target clue**
 
 <div style="display: flex; justify-content: center;">
   <div style="text-align: center; margin-right: 20px;">
     <img src="SoundCompass/figures/sample_0_overview.png" width="600" />
   </div>
 </div>
-
----
 
 ### Detailed Information  
 (`SoundCompass/figures/sample_0_detailed.png`)
