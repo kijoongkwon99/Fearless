@@ -76,22 +76,39 @@ Check how the audio mixture, target audio, target clue, and other related compon
     python -m src.datamodules.dataset.tse.tse
 
 
-**Overall information.** (`SoundCompass/figures/sample_0_overview.png`)   
-1st & 2nd rows: waveform and spectrogram of the mixture, anechoic target, and anechoic + reverberant target (the number of target sources is 5).   
-3rd & 4th rows: class label (one-hot vector), azimuth and elevation labels (cyclic positional encoding), and direction label (spherical harmonics encoding) of the target source.
+The following example shows a mixture containing 3 sources, while the number of target sources is set to 5.
+
+### Overall Information  
+(`SoundCompass/figures/sample_0_overview.png`)
+
+This figure provides an overview of the input mixture and the corresponding target-level annotations.
+
+- **1st & 2nd rows:** Waveform and spectrogram of the mixture, the anechoic target source, and the anechoic + reverberant target source.  
+- **3rd & 4th rows:** Target source annotations, including  
+  - class label (one-hot encoding),  
+  - azimuth and elevation labels (cyclic positional encoding), and  
+  - direction label (spherical harmonics encoding).
+
 <div style="display: flex; justify-content: center;">
   <div style="text-align: center; margin-right: 20px;">
     <img src="SoundCompass/figures/sample_0_overview.png" width="600" />
   </div>
 </div>
 
-**Detailed information.** (`SoundCompass/figures/sample_0_detailed.png`)   
-1st row: time-varying class label (sound event detection).   
-2nd row: time-varying x-y-z coordinates (sound localization).   
-3rd & 4th row: time-varying azimuth and elevation label (cyclic positional encoding).      
-5th row: time-varying direction label (spherical harmonics encoding).   
-6th & 7th rows: energy envelope, where the 6th row uses the same temporal resolution (T'=40) as the other labels, while the 7th row is computed using the original time length (T=201) used in the model.   
-Each column corresponds to an individual target source.
+---
+
+### Detailed Information  
+(`SoundCompass/figures/sample_0_detailed.png`)
+
+This figure visualizes time-varying target annotations. Each column corresponds to an individual target source.
+
+- **1st row:** Time-varying class label (one-hot encoding; sound event detection).  
+- **2nd row:** Time-varying x-y-z coordinates (sound localization).  
+- **3rd & 4th rows:** Time-varying azimuth and elevation labels (cyclic positional encoding).  
+- **5th row:** Time-varying direction label (spherical harmonics encoding).  
+- **6th & 7th rows:** Energy envelope of the target source.  
+  - The **6th row** uses the same temporal resolution as the other labels (T' = 40).  
+  - The **7th row** uses the number of time frames by short-time Fourier transform (T = 201).
 <div style="display: flex; justify-content: center;">
   <div style="text-align: center; margin-right: 20px;">
     <img src="SoundCompass/figures/sample_0_detailed.png" width="600" />
