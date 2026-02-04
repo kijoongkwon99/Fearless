@@ -43,7 +43,7 @@ Our proposed model adopts the [DeepASA](https://github.com/donghoney0416/DeepASA
         rm -rf 0_Preprocessed.tar.gz
         rm -rf TAU-SNoise_DB.tar.gz
 
-2. Generate room impulse responses (RIRs) using the [gpuRIR](https://github.com/DavidDiazGuerra/gpuRIR) library. The generated RIRs are then convolved with the clean sound sources and mixed with the diffuse noise. All simulation settings, including room configurations, signal-to-noise ratio (SNR), and microphone array structure, follow those of the ASA2 dataset, except that each source is fixed at its initial position. The generated file size amounts to ~201 GB for training, while both the dev and test sets occupy ~8.1 GB each.
+2. Generate room impulse responses (RIRs) using the [gpuRIR](https://github.com/DavidDiazGuerra/gpuRIR) library. The generated RIRs are then convolved with the clean sound sources and mixed with the diffuse noise. All simulation settings, including room configurations, signal-to-noise ratio (SNR), and microphone array structure, follow those of the ASA2 dataset, except that each source is fixed at its initial position. (Refer to the variable `source_fix_or_move` in `scene_generator_fix.cfg` set as `fix`) The generated file size amounts to ~201 GB for training, while both the dev and test sets occupy ~8.1 GB each.
 
 
     For training sets, set the variable `fileindex_end` in `scene_generator_fix.cfg` to **50000**.
@@ -65,9 +65,44 @@ After the above steps, your `ASA_dataset` directory should be structured as foll
         ├── new_fix_dev/
         └── new_fix_test/
 
+## Dataloader (only for checking)
+
+Go to the `SoundCompass` directory:
+
+    cd SoundCompass
+
+Check how the audio mixture, target audio, target clue, and other related components are loaded. Running the following code generates visualizations and detailed examples, which can be found in the `figures` directory.
+
+    python -m src.datamodules.dataset.tse.tse
+
+
+**Overall information.** (`SoundCompass/figures/sample_0_overview.png`)   
+1st & 2nd rows: waveform and spectrogram of the mixture, anechoic target, and anechoic + reverberant target (the number of target sources is 5).   
+3rd & 4th rows: class label (one-hot vector), azimuth and elevation labels (cyclic positional encoding), and direction label (spherical harmonics encoding) of the target source.
+<div style="display: flex; justify-content: center;">
+  <div style="text-align: center; margin-right: 20px;">
+    <img src="SoundCompass/figures/sample_0_overview.png" width="600" />
+  </div>
+</div>
+
+**Detailed information.** (`SoundCompass/figures/sample_0_detailed.png`)   
+1st row: time-varying class label (sound event detection).   
+2nd row: time-varying x-y-z coordinates (sound localization).   
+3rd & 4th row: time-varying azimuth and elevation label (cyclic positional encoding).      
+5th row: time-varying direction label (spherical harmonics encoding).   
+6th & 7th rows: energy envelope, where the 6th row uses the same temporal resolution (T'=40) as the other labels, while the 7th row is computed using the original time length (T=201) used in the model.   
+Each column corresponds to an individual target source.
+<div style="display: flex; justify-content: center;">
+  <div style="text-align: center; margin-right: 20px;">
+    <img src="SoundCompass/figures/sample_0_detailed.png" width="600" />
+  </div>
+</div>
+
 ## Training & Evaluation
 
 (Under construction...)
+
+This repository includes three experimental settings: **(1)** Proposed model (DoA before FA), **(2)** add an SED decoder, and **(3)** refine iteratively (×2), as described in the paper. All three settings are implemented based on a common codebase, with minor differences in the model architecture (+ SED decoder) and loss functions (+ binary cross-entropy loss).
 
 Go to the `SoundCompass` directory:
 
