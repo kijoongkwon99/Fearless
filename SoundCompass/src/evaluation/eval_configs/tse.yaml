@@ -1,0 +1,82 @@
+datamodule:
+    module: src.datamodules.datamodule_test
+    main: DataModule
+    args:
+        test_dataloader:
+            batch_size: 1
+            num_workers: 32
+            persistent_workers: true
+            dataset:
+                module: src.datamodules.dataset.tse.tse
+                main: AuditorySceneAnalysisDataset
+                args:
+                    asa_dir: "../ASA_dataset/ASA"
+                    dataset: "new_fix_test"
+                    sample_rate: 16000
+                    num_speakers: 5
+                    audio_time_len: 4.0
+                    n_classes: 13
+                    d_model: 36
+                    alpha: 18
+                    sh_order: 5
+                    n_select: 5
+lightning_module:
+    module: src.training.lightningmodule.tse
+    main: TSE
+    args:
+        model:
+            module: src.models.deepasa.tse
+            main: TSE
+            args:
+                n_fft: 640
+                n_hop: 320
+                win_len: 640
+                audio_mode: 'ane_rev'
+                n_srcs: 5
+                n_mics: 4
+                n_cls: 13
+                angle_dim: 36
+                sh_order: 5
+                n_layers: 6
+                hidden_dim: 256
+                n_head: 4
+                emb_dim: 64
+                emb_ks: 4
+                emb_hs: 1
+                dropout: 0.1
+                eps: 1.0e-5
+        pretrain:
+            path: "workspace/tse/tse_sphe_harm/checkpoints/last.ckpt"
+            strict: False
+            prefix_to_strip: "model."
+            freeze_modules: []
+        loss:
+            module: src.training.loss.tse_eval
+            main: get_loss_func
+        optimizer:
+            module: torch.optim
+            main: AdamW
+            args:
+                params: null
+                lr: 0.0004
+                betas: [0.9, 0.999]
+                eps: 0.00000001
+                weight_decay: 0.0
+                amsgrad: true
+        lr_scheduler:
+            scheduler:
+                module: torch.optim.lr_scheduler
+                main: ReduceLROnPlateau
+                args:
+                    mode: min
+                    factor: 0.5
+                    patience: 5
+                    min_lr: 1e-4
+                    verbose: True
+            interval: epoch
+            frequency: 1
+            monitor: epoch_val/loss
+        is_validation: true
+        metric: 
+            module: src.training.metric.tse_metrics_eval
+            main: validate

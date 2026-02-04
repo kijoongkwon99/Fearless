@@ -115,21 +115,34 @@ This figure visualizes time-varying target annotations. Each column corresponds 
 
 ## Training & Evaluation
 
-(Under construction...)
+This repository includes three experimental settings: **(1)** Proposed model (DoA before FA), **(2)** add an SED decoder, and **(3)** refine iteratively (×2), as described in the paper. All three settings are implemented based on a common codebase, with minor differences in the model architecture (+ SED decoder) and loss functions (+ binary cross-entropy loss). During training and validation, the model uses a single DoA clue for each mixture (`S == 1`). In contrast, during evaluation, we modify the model code to run inference multiple times per mixture, each time conditioning on a different DoA clue corresponding to an individual source (`S > 1`). The resulting outputs are then averaged to compute the evaluation metrics over all sources. (e.g. `'anechoic'` for training and validation, `'anechoic_all'` for evaluation)
 
-This repository includes three experimental settings: **(1)** Proposed model (DoA before FA), **(2)** add an SED decoder, and **(3)** refine iteratively (×2), as described in the paper. All three settings are implemented based on a common codebase, with minor differences in the model architecture (+ SED decoder) and loss functions (+ binary cross-entropy loss).
 
 Go to the `SoundCompass` directory:
 
     cd SoundCompass
 
-### Training
+The following codes are for training and evaluation, respectively:
 
     python -m src.train -c {path of config file for training} -w {directory of workspace} -r {path of pretrained checkpoint to resume training}
+    python -m src.evaluation.evaluate -c {path of config file for evaluation} -e {'eval' for calculating all evaluation metrics or 'save' for saving the audio results}
 
-### Evaluation
+Before running the codes, download the pretrained weight of audio teacher-student transformer (ATST) ([atst_as_strong.ckpt](https://drive.google.com/file/d/1RLGE_TFKiAg_5DBpXhqlUrpxp_K_aFs-/view?usp=sharing)) for the SED decoder and place it in `SoundCompass/src/models/atst/`. (Refer to the line 379 of the code `SoundCompass/src/models/atst/atst.py`.)
 
-    python -m src.evaluation.evaluate -c {path of config file for evaluation} -t {implementation type: 'asa' or 'tse'}
+### (1) Proposed model (DoA before FA)
+
+    python -m src.train -c configs/tse/tse.yaml -w workspace/tse/tse_sphe_harm
+    python -m src.evaluation.evaluate -c src/evaluation/eval_configs/tse.yaml -e eval
+
+### (2) add an SED decoder
+
+    python -m src.train -c configs/tse/tse_sed.yaml -w workspace/tse/tse_sphe_harm_sed
+    python -m src.evaluation.evaluate -c src/evaluation/eval_configs/tse_sed.yaml -e eval
+
+### (3) refine iteratively (×2)
+
+    python -m src.train -c configs/tse/tse_sed_iter.yaml -w workspace/tse/tse_sphe_harm_iter
+    python -m src.evaluation.evaluate -c src/evaluation/eval_configs/tse_sed_iter.yaml -e eval
 
 ## Note
 

@@ -1,0 +1,149 @@
+---
+task_name: __
+description: __
+
+deterministic: True
+manual_seed: 0
+
+datamodule:
+    module: src.datamodules.datamodule
+    main: DataModule
+    args:
+        train_dataloader:
+            batch_size: 2
+            num_workers: 32
+            persistent_workers: true
+            dataset:
+                module: src.datamodules.dataset.tse.tse
+                main: AuditorySceneAnalysisDataset
+                args:
+                    asa_dir: "../ASA_dataset/ASA"
+                    dataset: "new_fix_train"
+                    sample_rate: 16000
+                    num_speakers: 5
+                    audio_time_len: 4.0
+                    n_classes: 13
+                    d_model: 36
+                    alpha: 18
+                    sh_order: 5
+                    n_select: 1
+        val_dataloader:
+            batch_size: 2
+            num_workers: 32
+            persistent_workers: true
+            dataset:
+                module: src.datamodules.dataset.tse.tse
+                main: AuditorySceneAnalysisDataset
+                args:
+                    asa_dir: "../ASA_dataset/ASA"
+                    dataset: "new_fix_dev"
+                    sample_rate: 16000
+                    num_speakers: 5
+                    audio_time_len: 4.0
+                    n_classes: 13
+                    d_model: 36
+                    alpha: 18
+                    sh_order: 5
+                    n_select: 1
+lightning_module:
+    module: src.training.lightningmodule.tse
+    main: TSE
+    args:
+        model:
+            module: src.models.deepasa.tse_sed
+            main: TSE
+            args:
+                n_fft: 640
+                n_hop: 320
+                win_len: 640
+                audio_mode: 'ane_rev'
+                n_srcs: 5
+                n_mics: 4
+                n_cls: 13
+                angle_dim: 36
+                sh_order: 5
+                n_layers: 6
+                hidden_dim: 256
+                n_head: 4
+                emb_dim: 64
+                emb_ks: 4
+                emb_hs: 1
+                dropout: 0.1
+                eps: 1.0e-5
+        loss:
+            module: src.training.loss.tse_sed
+            main: get_loss_func
+        optimizer:
+            module: torch.optim
+            main: AdamW
+            args:
+                params: null
+                lr: 0.0005
+                betas: [0.9, 0.999]
+                eps: 0.00000001
+                weight_decay: 0.0
+                amsgrad: true
+        lr_scheduler:
+            scheduler:
+                module: torch.optim.lr_scheduler
+                main: ReduceLROnPlateau
+                args:
+                    mode: min
+                    factor: 0.1
+                    patience: 5
+                    min_lr: 0.000005
+                    verbose: True
+            interval: epoch
+            frequency: 1
+            monitor: epoch_val/loss
+        is_validation: true
+        metric: 
+            module: src.training.metric.tse_metrics
+            main: validate
+train:
+    callbacks:
+        -
+            name: checkpoint
+            module: lightning.pytorch.callbacks
+            main: ModelCheckpoint
+            args:
+                every_n_epochs: 1
+                filename: "{epoch}"
+                save_top_k: 3
+                save_last: True
+                monitor: epoch_val/loss
+                mode: min
+                verbose: False
+                dirpath: null # Assigned in src.train
+        -
+            name: tqdm
+            module: lightning.pytorch.callbacks
+            main: TQDMProgressBar
+            args:
+                refresh_rate: 1
+                process_position: 0
+    trainer:
+        module: lightning.pytorch
+        main: Trainer
+        args:
+            accelerator: auto
+            devices: [0, 1, 2, 3]
+            # strategy: ddp_find_unused_parameters_true
+            num_nodes: 1
+            precision: bf16-mixed # 32-true
+            logger: null
+            fast_dev_run: False
+            max_epochs: 100
+            log_every_n_steps: 100
+            use_distributed_sampler: True
+            sync_batchnorm: True
+            check_val_every_n_epoch: 1
+            val_check_interval: 1.0
+            num_sanity_val_steps: 1
+            enable_checkpointing: True
+            enable_progress_bar: True
+            enable_model_summary: True
+            limit_train_batches: null
+            limit_val_batches: null
+            gradient_clip_val: 5
+            gradient_clip_algorithm: norm
