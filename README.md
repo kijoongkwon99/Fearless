@@ -2,8 +2,8 @@
 
 <!-- [![PAPER](https://img.shields.io/badge/ICASSP_2026-paper-green)](TBA)
 [![PDF](https://img.shields.io/badge/ICASSP_2026-pdf-orange)](TBA) -->
-[![PAPER](https://img.shields.io/badge/ArXiv-paper-green)](https://doi.org/10.1109/ICASSP55912.2026.11461583)
-[![PDF](https://img.shields.io/badge/ArXiv-pdf-orange)](./assets/pdf/SoundCompass_Navigating_Target_Sound_Extraction_with_Effective_Directional_Clue_Integration_in_Complex_Acoustic_Scenes.pdf)
+[![PAPER](https://img.shields.io/badge/ICASSP 2026-paper-green)](https://doi.org/10.1109/ICASSP55912.2026.11461583)
+[![PDF](https://img.shields.io/badge/ICASSP 2026-pdf-orange)](./assets/pdf/SoundCompass_Navigating_Target_Sound_Extraction_with_Effective_Directional_Clue_Integration_in_Complex_Acoustic_Scenes.pdf)
 [![WEBPAGE](https://img.shields.io/badge/Demo-webpage-blue)](https://choishio.github.io/demo-SoundCompass/)
 
 ### __Dayun Choi__ and __Jung-Woo Choi__*
