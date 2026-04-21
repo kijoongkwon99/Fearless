@@ -154,7 +154,7 @@ Some components of this repository are based on and modified from [DeepASA](http
         title={{SoundCompass}: Navigating Target Sound Extraction With Effective Directional Clue Integration In Complex Acoustic Scenes},
         author={Choi, Dayun and Choi, Jung-Woo},
         booktitle={Proceedings of the 2026 IEEE International Conference on Acoustics, Speech, and Signal Processing (ICASSP)},
-        pages={1--5},
+        pages={15657--15661},
         year={2026},
         month={May},
         organization={IEEE},
