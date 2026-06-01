@@ -8,7 +8,7 @@
 
 ### __Dayun Choi__ and __Jung-Woo Choi__*
 
-This repository provides the codes for the paper titled by "__SoundCompass: Navigating Target Sound Extraction With Effective Directional Clue Integration In Complex Acoustic Scenes__," accepted to ICASSP 2026.
+This repository provides the codes for the paper titled by "__SoundCompass: Navigating Target Sound Extraction With Effective Directional Clue Integration In Complex Acoustic Scenes__," presented at ICASSP 2026.
 
 ## Abstract
 

@@ -5,8 +5,9 @@ import os
 
 # sys.path.append("/home/younghoo/neurips/src")
 # sys.path.append("/home/younghoo/neurips")
-sys.path.append("/home/cdy3773/SoundLab_Server234/research/ASA_TSE_2/src")
-sys.path.append("/home/cdy3773/SoundLab_Server234/research/ASA_TSE_2")
+# sys.path.append("/home/cdy3773/SoundLab_Server234/research/ASA_TSE_2/src")
+# sys.path.append("/home/cdy3773/SoundLab_Server234/research/ASA_TSE_2")
+sys.path.append(os.getcwd())
 
 from utils import logging_setup, parse_yaml, initialize_config, ignore_warnings
 ignore_warnings()
