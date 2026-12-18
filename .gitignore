@@ -10,6 +10,7 @@ venv/
 *.ckpt
 *.pth
 *.pt
+/ASA_dataset/
 /ASA_dataset/0_Preprocessed
 /ASA_dataset/TAU-SNoise_DB
 /ASA_dataset/ASA/
