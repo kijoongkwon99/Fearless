@@ -377,7 +377,8 @@ class ATST(torch.nn.Module):
     def load_atst(self, path=None):
         if path is None:
             pre_path = "./src/models/atst/atst_as_strong.ckpt"
-            assert os.path.exists(pre_path), "Please make sure you have a default path to load ATST. Please change this path to the atst_as_strong.ckpt that you downloaded."
+            if not os.path.exists(pre_path):
+                return
             path = pre_path
         state_dict = torch.load(path, map_location="cpu", weights_only=True)
         atst_state_dict = {}

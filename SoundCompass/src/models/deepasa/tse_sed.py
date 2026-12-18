@@ -18,7 +18,10 @@ from functools import partial
 from mamba_ssm.modules.mamba_simple import Mamba
 # from models.arch.mamba_ssm.modules.block import Block
 from mamba_ssm.modules.block import Block
-from mamba_ssm.modules.mamba2_simple import Mamba2Simple
+from mamba_ssm.modules.mamba2_simple import Mamba2Simple as _Mamba2Simple
+class Mamba2Simple(_Mamba2Simple):
+    def forward(self, u, seq_idx=None, inference_params=None, **kwargs):
+        return super().forward(u, seq_idx=seq_idx)
 from mamba_ssm.models.mixer_seq_simple import _init_weights
 from mamba_ssm.ops.triton.layer_norm import RMSNorm
 from flash_attn import flash_attn_func
@@ -45,7 +48,9 @@ class TSE(nn.Module):
         emb_ks=4, 
         emb_hs=1, 
         dropout=0.1, 
-        eps=1.0e-5
+        eps=1.0e-5,
+        n_obj=2,
+        use_noise_decoder=True
     ):
         super().__init__()
 
@@ -81,17 +86,29 @@ class TSE(nn.Module):
         for idx in range(n_layers):
             self.blocks.append(DeFTANblock(idx, emb_dim, emb_ks, emb_hs, hidden_dim, n_head, dropout, eps))
 
-        # separation
+        # [1. Adding Object Splitter] D -> (J+1)D (DeepASA Sec 2.3)
+        self.n_obj = n_obj
+        self.use_noise_decoder = use_noise_decoder
+        n_splits = (self.n_obj + 1) if self.use_noise_decoder else self.n_obj
+        self.object_splitter = nn.Sequential(
+            nn.Conv2d(emb_dim, n_splits * emb_dim, ks, padding=padding),
+            nn.GroupNorm(n_splits, n_splits * emb_dim, eps=eps),
+            nn.Mish(inplace=True)
+        )
+
+        # separation (Direct, Reverb, and Background Noise Decoders)
         if audio_mode == 'sum':
             self.down_conv = nn.Conv2d(emb_dim, 2*n_mics, ks, padding=padding)
         elif audio_mode == 'ane_rev':
             self.ane_conv = nn.Conv2d(emb_dim, 2*n_mics, ks, padding=padding)
             self.rev_conv = nn.Conv2d(emb_dim, 2*n_mics, ks, padding=padding)
+        if self.use_noise_decoder:
+            self.noise_conv = nn.Conv2d(emb_dim, 2*n_mics, ks, padding=padding)
         
-        # sound event detection
+        # [2. Modify SED Decoder]
         self.onoff_decoder = ClassNet(input_channels=emb_dim, n_cnn_filters=emb_dim,
                                       pool_size_t=[[2,5],[2,1],[2,1],[2,1],[2,1],[2,1],[1,1]], pool_time=True,
-                                      rnn_size=128, n_rnn=2, fc_size=128, dropout_perc=dropout)
+                                      rnn_size=128, n_rnn=2, fc_size=128, dropout_perc=dropout, n_cls=n_cls)
 
     def forward(self, input):
 
@@ -136,61 +153,69 @@ class TSE(nn.Module):
             B_org = B
             B = feature.shape[0]
         
-        # Feature Extraction
+        # [0. Former Module: Feature Extraction]
         for ii in range(self.n_layers):
-            feature = self.blocks[ii](feature)
+            if feature.requires_grad:
+                feature = torch.utils.checkpoint.checkpoint(self.blocks[ii], feature, use_reentrant=False)
+            else:
+                feature = self.blocks[ii](feature)
 
-        # Decoding
-        original_dtype = wav.dtype
-        if self.audio_mode == 'sum':
-            sep_out_ = self.down_conv(feature)                                 # [B, 2*Mic, T, F]
-            sep_out_ = sep_out_.reshape(B, 2, self.n_mics, T, F)               # [B, 2, Mic, T, F]
-            sep_out_ = sep_out_.permute(0, 2, 4, 3, 1).contiguous()            # [B, Mic, F, T, 2]
-            sep_out_ = torch.view_as_complex(sep_out_.to(torch.float32))       # [B, Mic, F, T] (complex)
-            sep_out = torch.zeros(B, self.n_mics, wav.shape[-1], device=sep_out_.device)
-            for i in range(self.n_mics):
-                sep_out[:, i] = self.stft.istft(self.norm.inorm(sep_out_[:, i].unsqueeze(1), norm_paras), stft_paras).squeeze(1).to(original_dtype)
-            ane_out, rev_out = None, None
-        elif self.audio_mode == 'ane_rev':
-            ane_out_ = self.ane_conv(feature)                                  # [B, 2*Mic, T, F]
-            ane_out_ = ane_out_.reshape(B, 2, self.n_mics, T, F)               # [B, 2, Mic, T, F]
-            ane_out_ = ane_out_.permute(0, 2, 4, 3, 1).contiguous()            # [B, Mic, F, T, 2]
-            ane_out_ = torch.view_as_complex(ane_out_.to(torch.float32))       # [B, Mic, F, T] (complex)
-            ane_out = torch.zeros(B, self.n_mics, wav.shape[-1], device=ane_out_.device)
-            for i in range(self.n_mics):
-                ane_out[:, i] = self.stft.istft(self.norm.inorm(ane_out_[:, i].unsqueeze(1), norm_paras), stft_paras).squeeze(1).to(original_dtype)
-            rev_out_ = self.rev_conv(feature)                                  # [B, 2*Mic, T, F]
-            rev_out_ = rev_out_.reshape(B, 2, self.n_mics, T, F)               # [B, 2, Mic, T, F]
-            rev_out_ = rev_out_.permute(0, 2, 4, 3, 1).contiguous()            # [B, Mic, F, T, 2]
-            rev_out_ = torch.view_as_complex(rev_out_.to(torch.float32))       # [B, Mic, F, T] (complex)
-            rev_out = torch.zeros(B, self.n_mics, wav.shape[-1], device=rev_out_.device)
-            for i in range(self.n_mics):
-                rev_out[:, i] = self.stft.istft(self.norm.inorm(rev_out_[:, i].unsqueeze(1), norm_paras), stft_paras).squeeze(1).to(original_dtype)
-            sep_out = None
-        
-        # sound event detection
-        onoff_out = self.onoff_decoder(feature.transpose(2, 3))
+        # [1. Object Splitter]: [B_dir, D, T, F] -> [B_dir, J+1, D, T, F]
+        B_dir, C_dim, T_dim, F_dim = feature.shape
+        n_splits = (self.n_obj + 1) if self.use_noise_decoder else self.n_obj
+        split_feat = self.object_splitter(feature).view(B_dir, n_splits, C_dim, T_dim, F_dim)
+
+        obj_feat = split_feat[:, :self.n_obj]  # [B_dir, J, D, T, F]
+        BJ = B_dir * self.n_obj
+        obj_feat_flat = obj_feat.reshape(BJ, C_dim, T_dim, F_dim)
+
+        # norm_paras를 J개 객체 수만큼 확장하는 헬퍼
+        def _decode_wav(conv_out_5d, n_queries, n_sub):
+            # conv_out_5d: [n_queries * n_sub, Mic, F, T] (complex)
+            conv_out_5d = conv_out_5d.view(n_queries, n_sub, self.n_mics, F_dim, T_dim)
+            wav_out = torch.zeros(n_queries, n_sub, self.n_mics, wav.shape[-1], device=wav.device, dtype=wav.dtype)
+            for j_idx in range(n_sub):
+                for m_idx in range(self.n_mics):
+                    inorm_spec = self.norm.inorm(conv_out_5d[:, j_idx, m_idx].unsqueeze(1), norm_paras)
+                    wav_out[:, j_idx, m_idx] = self.stft.istft(inorm_spec, stft_paras).squeeze(1).to(wav.dtype)
+            return wav_out
+
+        # [2. Multi-decoders: Direct & Reverb Audio Decoder]
+        ane_out_ = self.ane_conv(obj_feat_flat).reshape(BJ, 2, self.n_mics, T_dim, F_dim).permute(0, 2, 4, 3, 1).contiguous()
+        ane_out_ = torch.view_as_complex(ane_out_.to(torch.float32))
+        ane_obj = _decode_wav(ane_out_, B_dir, self.n_obj) # [B_dir, J, Mic, L]
+
+        rev_out_ = self.rev_conv(obj_feat_flat).reshape(BJ, 2, self.n_mics, T_dim, F_dim).permute(0, 2, 4, 3, 1).contiguous()
+        rev_out_ = torch.view_as_complex(rev_out_.to(torch.float32))
+        rev_obj = _decode_wav(rev_out_, B_dir, self.n_obj) # [B_dir, J, Mic, L]
+
+        # Background Noise Decoder (J+1번째 슬롯)
+        if self.use_noise_decoder:
+            noise_feat = split_feat[:, self.n_obj] # [B_dir, D, T, F]
+            noise_out_ = self.noise_conv(noise_feat).reshape(B_dir, 2, self.n_mics, T_dim, F_dim).permute(0, 2, 4, 3, 1).contiguous()
+            noise_out_ = torch.view_as_complex(noise_out_.to(torch.float32))
+            noise_wav = _decode_wav(noise_out_, B_dir, 1).squeeze(1) # [B_dir, Mic, L]
+        else:
+            noise_wav = None
+
+        # [2. Modified SED Decoder]
+        sed_dict = self.onoff_decoder(obj_feat_flat.transpose(2, 3), return_dict=True)
+        act_obj = sed_dict["act_logits"].view(B_dir, self.n_obj, -1)               # [B_dir, J, 40]
+        sed_obj = sed_dict["sed_logits"].view(B_dir, self.n_obj, -1, self.n_cls)   # [B_dir, J, 40, 13]
+        cls_obj = sed_dict["cls_logits"].view(B_dir, self.n_obj, self.n_cls)       # [B_dir, J, 13]
+
+        # Inference SED map (DeepASA Sec 2.4: Activation * Class probability)
+        inf_sed_obj = torch.sigmoid(act_obj).unsqueeze(-1) * torch.softmax(cls_obj, dim=-1).unsqueeze(2)
 
         out = {
-            'anechoic': ane_out,
-            'reverb': rev_out,
-            'onoff': onoff_out,
+            'anechoic_obj': ane_obj,   # [B_dir, J, Mic, L]
+            'reverb_obj': rev_obj,     # [B_dir, J, Mic, L]
+            'noise_wav': noise_wav,    # [B_dir, Mic, L]
+            'act_obj': act_obj,        # [B_dir, J, 40]
+            'sed_obj': sed_obj,        # [B_dir, J, 40, 13]
+            'cls_obj': cls_obj,        # [B_dir, J, 13]
+            'inf_sed_obj': inf_sed_obj # [B_dir, J, 40, 13]
         }
-        
-        if S > 1: # for check the metrics for all sources in each mixture
-            mask = (input['cls_label'].sum(dim=-1) > 0.0)  # [B, S]  (True = valid source)
-            ane_out_all = torch.zeros(B_org, S, self.n_mics, wav.shape[-1], device=ane_out.device)
-            ane_out_all[mask] = ane_out.reshape(B_org, -1, self.n_mics, wav.shape[-1])
-            rev_out_all = torch.zeros(B_org, S, self.n_mics, wav.shape[-1], device=rev_out.device)
-            rev_out_all[mask] = rev_out.reshape(B_org, -1, self.n_mics, wav.shape[-1])
-            onoff_out_all = torch.zeros(B_org, S, input['time_cls_label'].shape[-2], device=onoff_out.device)
-            onoff_out_all[mask] = onoff_out.reshape(B_org, -1, input['time_cls_label'].shape[-2])
-            
-            out = {
-                **out,
-                **{'anechoic_all': ane_out_all, 'reverb_all': rev_out_all, 'onoff_all': onoff_out_all},
-            }
-
         return out
 
 

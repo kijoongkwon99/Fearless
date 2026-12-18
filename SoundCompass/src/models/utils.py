@@ -596,10 +596,11 @@ from src.models.atst.atst import ATST
 class ClassNet(nn.Module):
     def __init__(self, input_channels=64, n_cnn_filters=64,
                  pool_size_t=[[2,5],[2,1],[2,1],[2,1],[2,1],[2,1],[1,1]], pool_time=True, 
-                 rnn_size=128, n_rnn=2, fc_size=128, dropout_perc=0.):
+                 rnn_size=128, n_rnn=2, fc_size=128, dropout_perc=0., n_cls=13, freeze_atst=True):
         super(ClassNet, self).__init__()
-            
-        # building T-CNN feature extractor
+        self.n_cls = n_cls
+
+        # [Branch 1] T-CRNN feature extractor (Pretrained keys preserved)
         conv_layers_t = []
         in_chans = input_channels
         for p in pool_size_t:
@@ -614,36 +615,104 @@ class ClassNet(nn.Module):
             in_chans = curr_chans
         self.cnn_t = nn.Sequential(*conv_layers_t)
         
-        # building ATST feature extractor
+        # [Branch 2] Pre-trained ATST feature extractor (Pretrained keys preserved)
         self.atst = ATST()
+        if freeze_atst:
+            for p in self.atst.parameters():
+                p.requires_grad = False
         self.adaptivepooling1d = nn.AdaptiveAvgPool1d(40)
         self.downsize = nn.Linear(768, 320)
 
-        # SED
+        # T-GRU fusion (Pretrained keys preserved)
         self.Linear_t = nn.Linear(640, 320)
         self.rnn_t = nn.GRU(320, rnn_size, num_layers=n_rnn, batch_first=True, bidirectional=True, dropout=dropout_perc)
 
+        # Head 1: Binary Object Activation (T' x 1) (Pretrained keys preserved)
         self.onoff = nn.Sequential(
-                        nn.Linear(rnn_size * 2, fc_size),
-                        nn.Dropout(dropout_perc),
-                        nn.Linear(fc_size, 1)
-                        )
+            nn.Linear(rnn_size * 2, fc_size),
+            nn.Dropout(dropout_perc),
+            nn.Linear(fc_size, 1)
+        )
 
-    def forward(self, x):
-        input = x
-        
-        # CNN path
-        x1 = self.cnn_t(input)                        # [B, C, F, T]
-        x1 = x1.permute(0, 3, 1, 2)                   # [B, T, C, F]
-        x1 = x1.reshape(x1.shape[0], x1.shape[1], -1) # [B, T, CF]
-        
-        # ATST path
-        x2 = self.atst(input)
-        x2 = self.downsize(self.adaptivepooling1d(x2).permute(0, 2, 1).contiguous()) # [B, T', 320]
-        
-        # Classifier
-        x, h = self.rnn_t(self.Linear_t(torch.cat([x1, x2], dim=-1)))                # [B, T', 320]
-        onoff = self.onoff(x)
+        # Head 2: Multi-class SED Map (T' x C) (DeepASA Table 5)
+        self.sed_head = nn.Sequential(
+            nn.Linear(rnn_size * 2, fc_size),
+            nn.Mish(inplace=True),
+            nn.Dropout(dropout_perc),
+            nn.Linear(fc_size, n_cls)
+        )
 
-        return onoff.squeeze(-1)
-    
+        # Attentive Statistics Pooling (ASP) for Class prediction (DeepASA Fig 4b & Table 5)
+        self.asp_attn = nn.Sequential(
+            nn.Linear(rnn_size * 2, 64),
+            nn.Tanh(),
+            nn.Linear(64, n_cls)
+        )
+        self.asp_fc = nn.Linear(rnn_size * 2, n_cls)
+
+        # [Branch 3] F-CRNN branch for Spectral Class prediction (DeepASA Fig 4b & Table 5)
+        self.cnn_f = nn.Sequential(
+            nn.Conv2d(input_channels, n_cnn_filters, kernel_size=3, stride=1, padding=1),
+            nn.GroupNorm(1, n_cnn_filters, 1e-5),
+            nn.Mish(inplace=True),
+            nn.MaxPool2d((4, 5)),
+            nn.Dropout(dropout_perc),
+            nn.Conv2d(n_cnn_filters, n_cnn_filters, kernel_size=3, stride=1, padding=1),
+            nn.GroupNorm(1, n_cnn_filters, 1e-5),
+            nn.Mish(inplace=True),
+            nn.MaxPool2d((4, 4)),
+            nn.Dropout(dropout_perc),
+        )
+        self.Linear_f = nn.Linear(n_cnn_filters * 10, 320)
+        self.rnn_f = nn.GRU(320, rnn_size, num_layers=1, batch_first=True, bidirectional=True)
+        self.cls_f_head = nn.Sequential(
+            nn.Linear(rnn_size * 2, fc_size),
+            nn.Mish(inplace=True),
+            nn.Dropout(dropout_perc),
+            nn.Linear(fc_size, n_cls)
+        )
+
+    def forward(self, x, return_dict=False):
+        # x: [B*J, C(64), F(321), T(201)]
+        input_feat = x
+        
+        # 1. T-CNN path
+        x1 = self.cnn_t(input_feat)                    # [BJ, 64, 5, 40]
+        x1 = x1.permute(0, 3, 1, 2)                    # [BJ, 40, 64, 5]
+        x1 = x1.reshape(x1.shape[0], x1.shape[1], -1)  # [BJ, 40, 320]
+        
+        # 2. ATST path
+        x2 = self.atst(input_feat)
+        x2 = self.downsize(self.adaptivepooling1d(x2).permute(0, 2, 1).contiguous()) # [BJ, 40, 320]
+        
+        # T-GRU
+        t_feat, _ = self.rnn_t(self.Linear_t(torch.cat([x1, x2], dim=-1))) # [BJ, 40, 256]
+
+        # Output 1: Activation curve [BJ, 40]
+        act_logits = self.onoff(t_feat).squeeze(-1)
+
+        if not return_dict:
+            return act_logits
+
+        # Output 2: Frame-wise SED logits [BJ, 40, 13]
+        sed_logits = self.sed_head(t_feat)
+
+        # Output 3: Object Class logits [BJ, 13] via ASP + F-CRNN
+        attn_w = torch.softmax(self.asp_attn(t_feat), dim=1) # [BJ, 40, 13]
+        asp_Context = (t_feat.mean(dim=1))                   # [BJ, 256]
+        asp_Weighted = torch.einsum("btd,btc->bcd", t_feat, attn_w).mean(dim=1) # [BJ, 256]
+        cls_asp = self.asp_fc(asp_Context + asp_Weighted)    # [BJ, 13]
+
+        xf = self.cnn_f(input_feat)                          # [BJ, 64, 20, 10]
+        xf = xf.permute(0, 2, 1, 3).contiguous()             # [BJ, 20, 64, 10]
+        xf = xf.reshape(xf.shape[0], xf.shape[1], -1)        # [BJ, 20, 640]
+        xf, _ = self.rnn_f(self.Linear_f(xf))                # [BJ, 20, 256]
+        cls_f = self.cls_f_head(xf.mean(dim=1))              # [BJ, 13]
+
+        cls_logits = cls_asp + cls_f                         # [BJ, 13]
+
+        return {
+            "act_logits": act_logits,   # [BJ, 40]
+            "sed_logits": sed_logits,   # [BJ, 40, 13]
+            "cls_logits": cls_logits,   # [BJ, 13]
+        }

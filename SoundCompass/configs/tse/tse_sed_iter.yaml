@@ -132,7 +132,7 @@ train:
         main: Trainer
         args:
             accelerator: auto
-            devices: [0, 1, 2, 3]
+            devices: [6, 7]
             # strategy: ddp_find_unused_parameters_true
             num_nodes: 1
             precision: bf16-mixed # 32-true

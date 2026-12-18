@@ -48,17 +48,31 @@ class Evaluator:
         with open(self.config_path) as f:
             config = yaml.safe_load(f)
 
-        dataset_cfg = config['datamodule']
-        self.dataset = initialize_config(dataset_cfg, reload=True)
-        self.dataset.setup(stage='test')
-        self.dataloader = self.dataset.test_dataloader()
+        val_ds_cfg = {
+            'module': 'src.datamodules.dataset.tse.tse',
+            'main': 'AuditorySceneAnalysisDataset',
+            'args': {
+                'asa_dir': '../ASA_dataset/ASA',
+                'dataset': 'overlap_fix_dev',
+                'sample_rate': 16000,
+                'num_speakers': 5,
+                'audio_time_len': 4.0,
+                'n_classes': 13,
+                'd_model': 36,
+                'alpha': 18,
+                'sh_order': 5,
+                'n_select': 5
+            }
+        }
+        val_dataset = initialize_config(val_ds_cfg, reload=False)
+        self.dataloader = DataLoader(dataset=val_dataset, batch_size=1, shuffle=False, num_workers=4, collate_fn=val_dataset.collate_fn)
 
         model_cfg = config['lightning_module']
         model = initialize_config(model_cfg, reload=True)
         model.eval(); torch.set_grad_enabled(False)
         self.model = model.to('cuda')
 
-        self.sr = config['datamodule']['args']['test_dataloader']['dataset']['args']['sample_rate']
+        self.sr = val_ds_cfg['args']['sample_rate']
         self.loss_config = config['lightning_module']['args']['loss']
         self.loss_func = initialize_config(self.loss_config)
         self.metric_config = config['lightning_module']['args']['metric']

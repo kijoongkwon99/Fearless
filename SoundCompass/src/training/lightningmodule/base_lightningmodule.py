@@ -106,17 +106,17 @@ class BaseLightningModule(pl.LightningModule, PyTorchModelHubMixin):
         self.model = load_pretrained_model(self.model, pretrain) if pretrain is not None else self.model
         if model_iter is not None and pretrain_iter is not None:
             self.model_iter = load_pretrained_model(self.model_iter, pretrain_iter)
-        if rank_zero_only.rank == 0:
-            B, M, N = 1, 4, 4 * 16000
-            S, C, D, o, L = 1, 13, 36, 5, 40
-            summary(TSEModelWrapper(self.model),
-                    input_size=[(B, M, N), (B, M, N), (B, M, N), \
-                        (B, S, C), (B, S, 3), (B, S, 2), (B, S, D), (B, S, D), (B, S, 2*(o+1)**2), \
-                        (B, S, L, C), (B, S, L, 3), (B, S, L, 2, D), (B, S, L, 2*(o+1)**2), \
-                        (B, S, L), (B, S, 5 * L + 1)],
-                    col_names=["input_size", "output_size", "num_params", "mult_adds", "trainable"],
-                    depth=3
-                )
+        #if rank_zero_only.rank == 0:
+        #    B, M, N = 1, 4, 4 * 16000
+        #    S, C, D, o, L = 1, 13, 36, 5, 40
+        #    summary(TSEModelWrapper(self.model),
+        #            input_size=[(B, M, N), (B, M, N), (B, M, N), \
+        #                (B, S, C), (B, S, 3), (B, S, 2), (B, S, D), (B, S, D), (B, S, 2*(o+1)**2), \
+        #                (B, S, L, C), (B, S, L, 3), (B, S, L, 2, D), (B, S, L, 2*(o+1)**2), \
+        #                (B, S, L), (B, S, 5 * L + 1)],
+        #            col_names=["input_size", "output_size", "num_params", "mult_adds", "trainable"],
+        #            depth=3
+        #        )
 
         self.loss_config = loss
         self.loss_func = initialize_config(self.loss_config)

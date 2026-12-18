@@ -54,7 +54,7 @@ class AuditorySceneAnalysisDataset(Dataset):
         asa_dir: str,
         dataset: str,
         sample_rate: int = 16000,
-        num_speakers: int = 5,
+        num_speakers: int = 10,
         audio_time_len: Optional[float] = None,
         n_classes: int = 13,
         d_model: int = 36,
@@ -85,6 +85,7 @@ class AuditorySceneAnalysisDataset(Dataset):
 
         self.dataset = dataset
         self.sr = sample_rate
+        self.num_speakers = num_speakers
         self.audio_time_len = audio_time_len
         self.n_classes = n_classes
         self.d_model = d_model
@@ -116,13 +117,13 @@ class AuditorySceneAnalysisDataset(Dataset):
         # load files
         reverb_wavs = []
         anechoic_wavs = []
-        for i in range(min(len(wav_files), 5)):  # load maximum 5 files
+        for i in range(min(len(wav_files), self.num_speakers)):  # load maximum 5 files
             reverb_wavs.append(sf.read(self.wav_dir / f'reverb/{front}' / wav_files[i])[0].T)
             anechoic_wavs.append(sf.read(self.wav_dir / f'anechoic/{front}' / wav_files[i])[0].T)
 
         # zero padding
         zeros_wav = np.zeros_like(reverb_wavs[0]) if reverb_wavs else None
-        while len(reverb_wavs) < 5:
+        while len(reverb_wavs) < self.num_speakers:
             reverb_wavs.append(zeros_wav)
             anechoic_wavs.append(zeros_wav)
         reverb = np.stack(reverb_wavs, axis=0)
@@ -153,7 +154,7 @@ class AuditorySceneAnalysisDataset(Dataset):
                     cls_label[active_event[0]] = active_event[1] # 0: src_idx, 1: class
         # Zero-padding for cls_label (Ensure length is 5)
         zero_cls = -1 * np.ones(1)
-        cls_label = np.concatenate([cls_label] + [zero_cls] * (5 - len(wav_files)), axis=0) # <- Mark -1 for silence
+        cls_label = np.concatenate([cls_label] + [zero_cls] * (self.num_speakers - len(wav_files)), axis=0) # <- Mark -1 for silence
         proxy_cls_label = cls_label.copy()
         
         # Audio direction-of-arrival (DoA) labels
@@ -171,8 +172,8 @@ class AuditorySceneAnalysisDataset(Dataset):
                         # print("first seen:", frame_ind, src_idx, azim, elev)
         # Zero-padding for azim_label and elev_label (Ensure length is 5)
         zero_azim, zero_elev = np.ones(1) * 1e3, np.ones(1) * 1e3
-        azim_label = np.concatenate([azim_label] + [zero_azim] * (5 - len(wav_files)), axis=0) # <- Mark 1e3 for silence (To avoid confusion with zero-degree directions)
-        elev_label = np.concatenate([elev_label] + [zero_elev] * (5 - len(wav_files)), axis=0) # <- Mark 1e3 for silence (To avoid confusion with zero-degree directions)
+        azim_label = np.concatenate([azim_label] + [zero_azim] * (self.num_speakers - len(wav_files)), axis=0) # <- Mark 1e3 for silence (To avoid confusion with zero-degree directions)
+        elev_label = np.concatenate([elev_label] + [zero_elev] * (self.num_speakers - len(wav_files)), axis=0) # <- Mark 1e3 for silence (To avoid confusion with zero-degree directions)
         proxy_azim_label = azim_label.copy()
         proxy_elev_label = elev_label.copy()
         
@@ -190,11 +191,11 @@ class AuditorySceneAnalysisDataset(Dataset):
                     z_label[active_event[0], frame_ind] = active_event[4]      # 0: src_idx, 4: z
         # Zero-padding for sed_label (Ensure length is 5)
         zeros_sed = np.zeros((1, self.label_len, self.n_classes))
-        sed_label = np.concatenate([sed_label] + [zeros_sed] * (5 - len(wav_files)), axis=0) # <- Mark 0 for silence
+        sed_label = np.concatenate([sed_label] + [zeros_sed] * (self.num_speakers - len(wav_files)), axis=0) # <- Mark 0 for silence
         # Sound event direction-of-arrival (DoA, XYZ) labels
         doa_label = np.stack([x_label, y_label, z_label], axis=2)  # (S, T, XYZ)
         zeros_doa = np.zeros((1, self.label_len, 3))
-        doa_label = np.concatenate([doa_label] + [zeros_doa] * (5 - len(wav_files)), axis=0) # <- Mark 0 for silence
+        doa_label = np.concatenate([doa_label] + [zeros_doa] * (self.num_speakers - len(wav_files)), axis=0) # <- Mark 0 for silence
         # Add silence class (-1 -> 14)
         # cls_label[cls_label == -1] = 13
 
@@ -209,7 +210,7 @@ class AuditorySceneAnalysisDataset(Dataset):
         # Sound event direction-of-arrival (DoA, AE) labels
         doa_label_2 = np.stack([time_azim_label, time_elev_label], axis=2)  # (S, T, 2(Azim, Elev))
         zeros_doa_2 = np.ones((1, self.label_len, 2)) * 1e3
-        doa_label_2 = np.concatenate([doa_label_2] + [zeros_doa_2] * (5 - len(wav_files)), axis=0) # <- Mark 1e3 for silence (To avoid confusion with zero-degree directions)
+        doa_label_2 = np.concatenate([doa_label_2] + [zeros_doa_2] * (self.num_speakers - len(wav_files)), axis=0) # <- Mark 1e3 for silence (To avoid confusion with zero-degree directions)
 
         paras = {
             'index': index,
@@ -366,61 +367,11 @@ class AuditorySceneAnalysisDataset(Dataset):
             if cls_idx != -1:
                 selected_cls[i] = self._get_label_vector(cls_idx) # one-hot
 
-            if angle_azim < 1e3:
-                selected_azim[i] = self._get_azim_angle_vector(angle_azim) # cyc-pos
-                # selected_azim[i] = self._get_one_hot_angle_vector(angle_azim, 360) # one-hot
-            if angle_elev < 1e3:
-                selected_elev[i] = self._get_elev_angle_vector(angle_elev) # cyc-pos
-                # selected_elev[i] = self._get_one_hot_angle_vector(angle_elev, 180) # one-hot
             if angle_azim < 1e3 and angle_elev < 1e3:
                 selected_sh[i] = self._get_spherical_harmonics_vector(angle_azim, angle_elev, N=self.sh_order)
 
             selected_sed[i] = torch.as_tensor(sed_label[s_idx], dtype=torch.float32)
             selected_doa[i] = torch.as_tensor(doa_label[s_idx], dtype=torch.float32)
-            
-            active_mask = selected_doa[i].abs().sum(dim=-1) > 0
-            active_coords = selected_doa[i][active_mask]
-            selected_xyz[i] = torch.as_tensor(torch.unique(active_coords, dim=0)[0], dtype=torch.float32)
-
-            for t in range(T):
-                az = doa_label_2[s_idx, t, 0].item()
-                el = doa_label_2[s_idx, t, 1].item()
-
-                if az < 1e3:
-                    az_vec = self._get_azim_angle_vector(az)
-                else:
-                    az_vec = torch.zeros(self.d_model)
-
-                if el < 1e3:
-                    el_vec = self._get_elev_angle_vector(el)
-                else:
-                    el_vec = torch.zeros(self.d_model)
-
-                if az < 1e3 and el < 1e3:
-                    sh_vec = self._get_spherical_harmonics_vector(az, el, N=self.sh_order)
-                else:
-                    sh_vec = torch.zeros(2 * (self.sh_order + 1) ** 2)
-
-                selected_doa2_encoded[i, t, 0] = az_vec
-                selected_doa2_encoded[i, t, 1] = el_vec
-                selected_doa3[i, t] = sh_vec
-            
-            audio = torch.as_tensor(anechoic[s_idx] + reverb[s_idx], dtype=torch.float32) # [M, N]
-            ref_channel = 0
-            window_size, hop_size = 640 * 5, 320 * 5
-            for frame in range(0, T):
-                start = frame * hop_size
-                end = start + window_size
-                selected_env[i, frame] = torch.max(torch.abs(audio[ref_channel, start:end]))
-            selected_env[i] = selected_env[i] / (torch.max(selected_env[i]) + 1e-12)
-            window_size, hop_size = 640, 320
-            audio = F.pad(audio, (window_size // 2, window_size // 2), "constant", 0)
-            num_frames = (audio.shape[-1] - window_size) // hop_size + 1
-            for frame in range(0, num_frames):
-                start = frame * hop_size
-                end = start + window_size
-                selected_detailed_env[i, frame] = torch.max(torch.abs(audio[ref_channel, start:end]))
-            selected_detailed_env[i] = selected_detailed_env[i] / (torch.max(selected_detailed_env[i]) + 1e-12)
 
         return selected_anechoic.sum(dim=0), selected_reverb.sum(dim=0), \
                 selected_anechoic, selected_reverb, \

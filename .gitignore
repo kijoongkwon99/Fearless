@@ -1,0 +1,44 @@
+# Python bytecode and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Checkpoints and downloaded datasets
+/ckpts/
+**/checkpoints/
+*.ckpt
+*.pth
+*.pt
+/ASA_dataset/0_Preprocessed
+/ASA_dataset/TAU-SNoise_DB
+/ASA_dataset/ASA/
+
+# Generated audio, logs, archives, and analysis arrays
+*.wav
+*.log
+*.npz
+*.npy
+*.zip
+*.bak
+
+# Local demo data and experiment outputs
+/demo/
+/SoundCompass/baseline_verify_sample0/
+/SoundCompass/demo_best_and_gated/
+/SoundCompass/demo_gated/
+/SoundCompass/demo_outputs/
+/SoundCompass/demo_v2_comparison/
+/SoundCompass/demo_wavs/
+/SoundCompass/diag_final_10ep/
+/SoundCompass/extra_analysis_10ep/
+/SoundCompass/listening_samples_5avg/
+/SoundCompass/logs_final_10ep/
+/SoundCompass/mentor_fig*.png
+/SoundCompass/diag_*.json
+/SoundCompass/extra_analysis_*.json
+/SoundCompass/exp*_*.json
+/SoundCompass/loss_cache_*.json
+/SoundCompass/mentor_itd_*.json
+/SoundCompass/tmp_*.json
+/SoundCompass/unified_loss_*.json
